@@ -1,0 +1,27 @@
+<!-- ============================================================================
+  Policy  : OAuthV2-VerifyAccessToken
+  Purpose : Verify inbound OAuth2 Bearer token.
+            Populates flow variables for downstream policy use and logging.
+            Attach in PreFlow Request — before any business logic.
+  ============================================================================ -->
+<OAuthV2 name="OAuthV2-VerifyAccessToken">
+    <DisplayName>Verify OAuth2 Access Token</DisplayName>
+    <Operation>VerifyAccessToken</Operation>
+
+    <!-- Token must arrive as: Authorization: Bearer <token> -->
+    <AccessTokenPrefix>Bearer</AccessTokenPrefix>
+
+    <!-- Do NOT auto-generate error response — let FaultRules handle it
+         for a consistent error contract across all proxies             -->
+    <GenerateResponse enabled="false"/>
+
+    <!-- Store token metadata in standard flow variables -->
+    <!-- After success, these vars are populated:
+         oauth.v2.access_token
+         oauth.v2.client_id
+         oauth.v2.scope
+         oauth.v2.expires_in
+         oauth.v2.developer.email
+         apigee.developer.app.name
+    -->
+</OAuthV2>

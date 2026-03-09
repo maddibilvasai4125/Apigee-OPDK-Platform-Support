@@ -1,0 +1,231 @@
+<!-- ============================================================================
+  Policy  : FaultRules.xml
+  Purpose : Global ordered FaultRules for consistent error handling.
+            Order matters — most specific rules first, catch-all last.
+            All errors return the unified JSON error contract.
+
+  Error Contract:
+  {
+    "error": {
+      "code": <HTTP status>,
+      "status": "<HTTP status text>",
+      "message": "<human-readable message>",
+      "details": [{"reason": "<fault.name>", "correlationId": "<messageid>"}]
+    }
+  }
+  ============================================================================ -->
+
+<!--
+  Attach this block to your API Proxy ProxyEndpoint and TargetEndpoint.
+  Example placement in proxy XML:
+
+  <ProxyEndpoint name="default">
+    ...
+    <FaultRules>
+      [paste rules below]
+    </FaultRules>
+    <DefaultFaultRule name="default-fault">
+      <AlwaysEnforce>true</AlwaysEnforce>
+      <Step><Name>RaiseFault-Default-500</Name></Step>
+    </DefaultFaultRule>
+    ...
+  </ProxyEndpoint>
+-->
+
+<!-- ── Rule 1: Authentication Failures (401) ──────────────────────────────── -->
+<!--
+<FaultRule name="AuthenticationError">
+    <Condition>
+      (fault.name = "InvalidAccessToken" OR
+       fault.name = "AccessTokenExpired"  OR
+       fault.name = "InvalidAPIKey"       OR
+       fault.name = "InvalidApiKeyForGivenResource" OR
+       fault.name = "FailedToResolveAPIKey")
+    </Condition>
+    <Step><Name>RaiseFault-401-Unauthorized</Name></Step>
+</FaultRule>
+-->
+
+<!-- ── Rule 2: Authorization Failures (403) ────────────────────────────────── -->
+<!--
+<FaultRule name="AuthorizationError">
+    <Condition>
+      (fault.name = "InsufficientScope" OR
+       fault.name = "ResourceDoesNotExist" OR
+       fault.name = "DeveloperStatusNotActive")
+    </Condition>
+    <Step><Name>RaiseFault-403-Forbidden</Name></Step>
+</FaultRule>
+-->
+
+<!-- ── Rule 3: Quota / Rate Limit Exceeded (429) ───────────────────────────── -->
+<!--
+<FaultRule name="QuotaViolation">
+    <Condition>
+      (fault.name = "QuotaViolation" OR
+       fault.name = "SpikeArrestViolation")
+    </Condition>
+    <Step><Name>RaiseFault-429-TooManyRequests</Name></Step>
+</FaultRule>
+-->
+
+<!-- ── Rule 4: Target / Backend Errors (502/503/504) ───────────────────────── -->
+<!--
+<FaultRule name="TargetError">
+    <Condition>
+      (fault.name = "ConnectionRefused"   OR
+       fault.name = "ConnectionReset"     OR
+       fault.name = "ReadTimeout"         OR
+       fault.name = "ConnectTimeout"      OR
+       fault.name = "NoActiveTargets")
+    </Condition>
+    <Step><Name>RaiseFault-502-BadGateway</Name></Step>
+</FaultRule>
+-->
+
+<!-- ============================================================================
+  RaiseFault Policies — Unified Error Responses
+  ============================================================================ -->
+
+<!-- ── 401 Unauthorized ────────────────────────────────────────────────────── -->
+<RaiseFault name="RaiseFault-401-Unauthorized">
+    <DisplayName>401 Unauthorized</DisplayName>
+    <FaultResponse>
+        <Set>
+            <StatusCode>401</StatusCode>
+            <ReasonPhrase>Unauthorized</ReasonPhrase>
+            <Headers>
+                <Header name="Content-Type">application/json</Header>
+                <Header name="WWW-Authenticate">Bearer realm="api.company.com"</Header>
+                <Header name="x-correlation-id">{messageid}</Header>
+            </Headers>
+            <Payload contentType="application/json">{
+  "error": {
+    "code": 401,
+    "status": "UNAUTHORIZED",
+    "message": "Authentication credentials are missing or invalid.",
+    "details": [{
+      "reason": "{fault.name}",
+      "correlationId": "{messageid}",
+      "domain": "apigee"
+    }]
+  }
+}</Payload>
+        </Set>
+    </FaultResponse>
+    <IgnoreUnresolvedVariables>true</IgnoreUnresolvedVariables>
+</RaiseFault>
+
+<!-- ── 403 Forbidden ───────────────────────────────────────────────────────── -->
+<RaiseFault name="RaiseFault-403-Forbidden">
+    <DisplayName>403 Forbidden</DisplayName>
+    <FaultResponse>
+        <Set>
+            <StatusCode>403</StatusCode>
+            <ReasonPhrase>Forbidden</ReasonPhrase>
+            <Headers>
+                <Header name="Content-Type">application/json</Header>
+                <Header name="x-correlation-id">{messageid}</Header>
+            </Headers>
+            <Payload contentType="application/json">{
+  "error": {
+    "code": 403,
+    "status": "FORBIDDEN",
+    "message": "You do not have permission to access this resource.",
+    "details": [{
+      "reason": "{fault.name}",
+      "correlationId": "{messageid}",
+      "domain": "apigee"
+    }]
+  }
+}</Payload>
+        </Set>
+    </FaultResponse>
+    <IgnoreUnresolvedVariables>true</IgnoreUnresolvedVariables>
+</RaiseFault>
+
+<!-- ── 429 Too Many Requests ──────────────────────────────────────────────── -->
+<RaiseFault name="RaiseFault-429-TooManyRequests">
+    <DisplayName>429 Too Many Requests</DisplayName>
+    <FaultResponse>
+        <Set>
+            <StatusCode>429</StatusCode>
+            <ReasonPhrase>Too Many Requests</ReasonPhrase>
+            <Headers>
+                <Header name="Content-Type">application/json</Header>
+                <Header name="Retry-After">60</Header>
+                <Header name="x-correlation-id">{messageid}</Header>
+            </Headers>
+            <Payload contentType="application/json">{
+  "error": {
+    "code": 429,
+    "status": "RESOURCE_EXHAUSTED",
+    "message": "API quota or rate limit exceeded. Please retry after the indicated period.",
+    "details": [{
+      "reason": "{fault.name}",
+      "correlationId": "{messageid}",
+      "domain": "apigee",
+      "retryAfterSeconds": 60
+    }]
+  }
+}</Payload>
+        </Set>
+    </FaultResponse>
+    <IgnoreUnresolvedVariables>true</IgnoreUnresolvedVariables>
+</RaiseFault>
+
+<!-- ── 502 Bad Gateway ─────────────────────────────────────────────────────── -->
+<RaiseFault name="RaiseFault-502-BadGateway">
+    <DisplayName>502 Bad Gateway</DisplayName>
+    <FaultResponse>
+        <Set>
+            <StatusCode>502</StatusCode>
+            <ReasonPhrase>Bad Gateway</ReasonPhrase>
+            <Headers>
+                <Header name="Content-Type">application/json</Header>
+                <Header name="x-correlation-id">{messageid}</Header>
+            </Headers>
+            <Payload contentType="application/json">{
+  "error": {
+    "code": 502,
+    "status": "UNAVAILABLE",
+    "message": "The upstream service returned an invalid response. Please try again.",
+    "details": [{
+      "reason": "{fault.name}",
+      "correlationId": "{messageid}",
+      "domain": "apigee"
+    }]
+  }
+}</Payload>
+        </Set>
+    </FaultResponse>
+    <IgnoreUnresolvedVariables>true</IgnoreUnresolvedVariables>
+</RaiseFault>
+
+<!-- ── 500 Internal Default ────────────────────────────────────────────────── -->
+<RaiseFault name="RaiseFault-Default-500">
+    <DisplayName>500 Internal Server Error (Default)</DisplayName>
+    <FaultResponse>
+        <Set>
+            <StatusCode>500</StatusCode>
+            <ReasonPhrase>Internal Server Error</ReasonPhrase>
+            <Headers>
+                <Header name="Content-Type">application/json</Header>
+                <Header name="x-correlation-id">{messageid}</Header>
+            </Headers>
+            <Payload contentType="application/json">{
+  "error": {
+    "code": 500,
+    "status": "INTERNAL",
+    "message": "An unexpected error occurred. Please contact support with the correlation ID.",
+    "details": [{
+      "reason": "{fault.name}",
+      "correlationId": "{messageid}",
+      "domain": "apigee"
+    }]
+  }
+}</Payload>
+        </Set>
+    </FaultResponse>
+    <IgnoreUnresolvedVariables>true</IgnoreUnresolvedVariables>
+</RaiseFault>

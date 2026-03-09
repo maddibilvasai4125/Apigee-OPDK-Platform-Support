@@ -1,0 +1,69 @@
+<!-- ============================================================================
+  Policy  : JWT-VerifyToken
+  Purpose : Validate inbound JWT — signature, expiry, issuer, and audience.
+            Used for service-to-service calls where JWT is preferred over OAuth2.
+            Private key stored in encrypted KVM — never hardcoded.
+  ============================================================================ -->
+<VerifyJWT name="JWT-VerifyToken">
+    <DisplayName>Verify JWT Token</DisplayName>
+
+    <!-- JWT location — Authorization header or custom header -->
+    <Source>request.header.x-jwt-token</Source>
+
+    <!-- Algorithm — must match issuer configuration -->
+    <Algorithm>RS256</Algorithm>
+
+    <!-- Public key for verification — loaded from encrypted KVM -->
+    <PublicKey>
+        <Value ref="private.jwt.public_key"/>
+    </PublicKey>
+
+    <!-- Required claims validation -->
+    <Issuer ref="jwt.expected.issuer"/>
+    <Audience ref="jwt.expected.audience"/>
+
+    <!-- Check expiry — reject expired tokens immediately -->
+    <IgnoreUnresolvedVariables>false</IgnoreUnresolvedVariables>
+
+    <!-- After success, these flow variables are populated:
+         jwt.JWT-VerifyToken.claim.sub
+         jwt.JWT-VerifyToken.claim.iss
+         jwt.JWT-VerifyToken.claim.aud
+         jwt.JWT-VerifyToken.claim.exp
+         jwt.JWT-VerifyToken.valid              (true/false)
+    -->
+</VerifyJWT>
+
+<!-- ============================================================================
+  Policy  : JWT-GenerateToken
+  Purpose : Mint a JWT for outbound service-to-service calls.
+            Used when calling backend APIs that require JWT auth.
+            Private signing key loaded from encrypted KVM.
+  ============================================================================ -->
+<GenerateJWT name="JWT-GenerateToken">
+    <DisplayName>Generate Outbound JWT</DisplayName>
+
+    <Algorithm>RS256</Algorithm>
+
+    <!-- Private key from encrypted KVM — loaded by LookupCache or KVM policy -->
+    <PrivateKey>
+        <Value ref="private.jwt.private_key"/>
+    </PrivateKey>
+
+    <!-- Token claims -->
+    <Subject ref="oauth.v2.client_id"/>
+    <Issuer>https://api.company.com</Issuer>
+    <Audience ref="target.url"/>
+
+    <!-- Expiry: 5 minutes — short-lived for service tokens -->
+    <ExpiresIn>300s</ExpiresIn>
+
+    <!-- Additional claims -->
+    <AdditionalClaims>
+        <Claim name="env" ref="environment.name"/>
+        <Claim name="proxy" ref="apiproxy.name"/>
+    </AdditionalClaims>
+
+    <!-- Store minted JWT for use in target request -->
+    <OutputVariable>jwt.outbound.token</OutputVariable>
+</GenerateJWT>

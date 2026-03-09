@@ -1,0 +1,80 @@
+<!-- ============================================================================
+  Policy  : ResponseCache
+  Purpose : Full HTTP response caching for GET requests.
+            Reduces latency and backend load — especially for product catalog,
+            reference data, and high-traffic read-only endpoints.
+            Cache key includes URI + Accept header for content negotiation.
+  ============================================================================ -->
+<ResponseCache name="ResponseCache-GET">
+    <DisplayName>Response Cache — GET Requests</DisplayName>
+
+    <!-- Only cache successful GET responses -->
+    <CacheResource>response-cache</CacheResource>
+    <CacheKey>
+        <Prefix>rc</Prefix>
+        <!-- Key on full URI + query string + Accept header -->
+        <KeyFragment ref="request.uri"/>
+        <KeyFragment ref="request.header.accept"/>
+    </CacheKey>
+
+    <!-- TTL: 5 minutes for most endpoints
+         Override per-proxy via KVM if tighter freshness needed -->
+    <ExpirySettings>
+        <TimeoutInSec ref="cache.ttl.seconds">300</TimeoutInSec>
+    </ExpirySettings>
+
+    <!-- Skip cache on authenticated write operations -->
+    <SkipCacheLookup>request.verb != "GET"</SkipCacheLookup>
+    <SkipCachePopulation>response.status.code != 200</SkipCachePopulation>
+
+    <!-- Return X-Cache-Hit header for debugging -->
+    <ResponseCacheHitHeader>X-Apigee-Cache-Hit</ResponseCacheHitHeader>
+</ResponseCache>
+
+<!-- ============================================================================
+  Policy  : LookupCache
+  Purpose : Look up a previously cached value (e.g., access token, config).
+            Used for token reuse pattern — avoids re-minting tokens on every
+            request, reducing latency by ~100ms per request to auth servers.
+  ============================================================================ -->
+<LookupCache name="LookupCache-AccessToken">
+    <DisplayName>Lookup Cached Access Token</DisplayName>
+
+    <CacheResource>token-cache</CacheResource>
+    <CacheKey>
+        <Prefix>token</Prefix>
+        <!-- Key on client_id + target scope combination -->
+        <KeyFragment ref="apigee.developer.app.clientId"/>
+        <KeyFragment ref="token.target.scope"/>
+    </CacheKey>
+
+    <!-- Store result in flow variable for use by downstream policies -->
+    <AssignTo>cached.access.token</AssignTo>
+
+    <!-- If cache miss, this variable is empty — downstream logic mints new token -->
+</LookupCache>
+
+<!-- ============================================================================
+  Policy  : PopulateCache
+  Purpose : Store a freshly minted token in cache.
+            TTL is set to (token_expires_in - 60 seconds) to ensure we never
+            serve an about-to-expire token from cache.
+  ============================================================================ -->
+<PopulateCache name="PopulateCache-AccessToken">
+    <DisplayName>Store Access Token in Cache</DisplayName>
+
+    <CacheResource>token-cache</CacheResource>
+    <CacheKey>
+        <Prefix>token</Prefix>
+        <KeyFragment ref="apigee.developer.app.clientId"/>
+        <KeyFragment ref="token.target.scope"/>
+    </CacheKey>
+
+    <!-- Cache the newly minted token -->
+    <Source>minted.access.token</Source>
+
+    <!-- TTL = token lifetime - 60s buffer -->
+    <ExpirySettings>
+        <TimeoutInSec ref="token.cache.ttl.seconds">3540</TimeoutInSec>
+    </ExpirySettings>
+</PopulateCache>
